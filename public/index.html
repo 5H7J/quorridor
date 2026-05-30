@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quoridor Multiplayer</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+
+  <!-- ── Lobby ── -->
+  <div id="lobby">
+    <div class="lobby-card">
+      <h1>⬛ Quoridor</h1>
+      <p class="subtitle">Real-time 1v1 strategy game</p>
+      <button id="joinBtn">Find a Game</button>
+      <p id="lobbyStatus"></p>
+      <p class="restart-note">⚠️ If you just updated the code, restart the server first:<br><code>node server.js</code></p>
+    </div>
+  </div>
+
+  <!-- ── Game ── -->
+  <div id="gameScreen" class="hidden">
+    <header class="game-header">
+      <div class="player-info" id="p0Info">
+        <span class="dot dot-p0"></span>
+        <span id="p0Label">Player 1</span>
+      </div>
+      <div class="turn-indicator" id="turnIndicator">Waiting…</div>
+      <div class="player-info" id="p1Info">
+        <span id="p1Label">Player 2</span>
+        <span class="dot dot-p1"></span>
+      </div>
+    </header>
+
+    <div class="game-body">
+      <!-- Board -->
+      <div id="boardWrapper">
+        <canvas id="gameCanvas"></canvas>
+      </div>
+
+      <!-- Side panel -->
+      <aside class="side-panel">
+
+        <div class="how-to">
+          <h3>How to play</h3>
+          <ul>
+            <li>🟡 / 🔵 Click <strong>your pawn</strong> → blue dots appear → click a dot to move.</li>
+            <li>🧱 Hover a <strong>gap between cells</strong> → preview appears → click to place wall.</li>
+            <li>↕ Press <kbd>R</kbd> to rotate wall orientation (H ↔ V).</li>
+            <li>⌨️ Arrow keys move your pawn instantly.</li>
+            <li>Walls are <strong>permanent</strong> and can never fully block a player.</li>
+            <li>Jump over your opponent when adjacent!</li>
+          </ul>
+        </div>
+
+        <hr />
+
+        <div class="orient-section">
+          <p class="hint">Wall orientation <kbd>R</kbd> to rotate</p>
+          <div class="orient-toggle">
+            <button id="horizBtn" class="orient-btn active">━ Horizontal</button>
+            <button id="vertBtn"  class="orient-btn">┃ Vertical</button>
+          </div>
+        </div>
+
+        <hr />
+
+        <div class="wall-legend">
+          <h3>Active Walls</h3>
+          <div id="wallList"></div>
+        </div>
+
+        <hr />
+
+        <div id="messageBox"></div>
+
+      </aside>
+    </div>
+  </div>
+
+  <!-- ── Overlay ── -->
+  <div id="overlay" class="hidden">
+    <div class="overlay-card">
+      <h2 id="overlayTitle"></h2>
+      <p  id="overlayMsg"></p>
+      <button id="overlayBtn">Play Again</button>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/game.js"></script>
+</body>
+</html>

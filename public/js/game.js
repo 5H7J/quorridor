@@ -18,19 +18,19 @@ const BOARD_PX = PAD * 2 + N * CELL + (N - 1) * GAP;
 const SNAP     = 14;   // px tolerance for gap hit-detection
 
 // ── colours ───────────────────────────────────────────────────────────────────
-const BG_DARK   = '#1a1a2e';
-const CELL_A    = '#252548';
-const CELL_B    = '#1e1e3c';
-const GOAL0     = 'rgba(245,197,24,0.18)';   // P0 goal row (bottom)
-const GOAL1     = 'rgba(83,216,251,0.18)';   // P1 goal row (top)
-const SEL_BG    = 'rgba(255,220,50,0.38)';
-const MOVE_FILL = 'rgba(83,216,251,0.20)';
-const MOVE_RING = '#53d8fb';
-const COL_P0    = '#f5c518';
-const COL_P1    = '#53d8fb';
-const COL_WALL  = '#e94560';
-const COL_OK    = '#4ade80';
-const COL_BAD   = '#f87171';
+const BG_DARK   = '#2b221b';
+const CELL_A    = '#ebe3d2';
+const CELL_B    = '#e3d9c5';
+const GOAL0     = 'rgba(228,87,46,0.22)';    // P0 goal row (bottom)
+const GOAL1     = 'rgba(46,134,171,0.22)';   // P1 goal row (top)
+const SEL_BG    = 'rgba(228,87,46,0.35)';
+const MOVE_FILL = 'rgba(46,134,171,0.22)';
+const MOVE_RING = '#2e86ab';
+const COL_P0    = '#e4572e';
+const COL_P1    = '#2e86ab';
+const COL_WALL  = '#c08a52';
+const COL_OK    = '#5f8a4e';
+const COL_BAD   = '#c0392b';
 
 // ── DOM ───────────────────────────────────────────────────────────────────────
 const $lobby    = document.getElementById('lobby');
@@ -175,8 +175,9 @@ function drawSelectionAndMoves() {
 function drawWallShape(row, col, ori, color, alpha) {
   $ctx.globalAlpha = alpha ?? 1;
   $ctx.fillStyle   = color;
-  $ctx.shadowColor = color;
-  $ctx.shadowBlur  = 10;
+  $ctx.shadowColor = 'rgba(0,0,0,0.35)';
+  $ctx.shadowBlur  = 3;
+  $ctx.shadowOffsetY = 2;
   if (ori === 'H') {
     const x = PAD + col * STEP;
     const y = PAD + (row + 1) * STEP - GAP;
@@ -187,6 +188,7 @@ function drawWallShape(row, col, ori, color, alpha) {
     $ctx.fillRect(x, y, GAP, CELL * 2 + GAP);
   }
   $ctx.shadowBlur  = 0;
+  $ctx.shadowOffsetY = 0;
   $ctx.globalAlpha = 1;
 }
 
@@ -219,8 +221,9 @@ function drawPlayers() {
       cx += p.index === 0 ? -rad * 0.8 : rad * 0.8;
     }
 
-    $ctx.shadowColor = color;
-    $ctx.shadowBlur  = 18;
+    $ctx.shadowColor = 'rgba(0,0,0,0.35)';
+    $ctx.shadowBlur  = 6;
+    $ctx.shadowOffsetY = 3;
 
     $ctx.beginPath();
     $ctx.arc(cx, cy, rad, 0, Math.PI * 2);
@@ -229,10 +232,11 @@ function drawPlayers() {
 
     $ctx.beginPath();
     $ctx.arc(cx, cy, rad * 0.50, 0, Math.PI * 2);
-    $ctx.fillStyle = 'rgba(0,0,0,0.30)';
+    $ctx.fillStyle = 'rgba(255,255,255,0.16)';
     $ctx.fill();
 
     $ctx.shadowBlur = 0;
+    $ctx.shadowOffsetY = 0;
 
     $ctx.fillStyle    = '#fff';
     $ctx.font         = `bold ${Math.round(CELL * 0.24)}px sans-serif`;
@@ -285,23 +289,23 @@ function msg(text, isErr) {
 function updateHeader() {
   if (!gs || myIndex === null) return;
   const mine = gs.currentTurn === myIndex;
-  $turn.textContent = mine ? '⚡ Your Turn' : "Opponent's Turn";
-  $turn.style.color = mine ? '#f5c518' : '#8892a4';
+  $turn.textContent = mine ? 'Your turn' : "Opponent's turn";
+  $turn.style.color = mine ? (myIndex === 0 ? COL_P0 : COL_P1) : '#8a8478';
 }
 
 function updateWallList() {
   if (!gs) return;
   const walls = gs.walls || [];
   if (!walls.length) {
-    $wallList.innerHTML = '<span style="color:#8892a4;font-size:.8rem">No walls yet</span>';
+    $wallList.innerHTML = '<span style="color:#8a8478;font-size:.8rem">No walls yet</span>';
     return;
   }
   $wallList.innerHTML = '';
   walls.forEach((w, i) => {
     const d = document.createElement('div');
     d.className = 'wall-item';
-    d.innerHTML = `<span>${w.orientation==='H'?'━':'┃'} r${w.row} c${w.col}</span>`
-                + `<span style="color:#8892a4;font-size:.75rem">#${i+1}</span>`;
+    d.innerHTML = `<span>${w.orientation==='H'?'horizontal':'vertical'} · row ${w.row + 1}, col ${w.col + 1}</span>`
+                + `<span style="color:#8a8478;font-size:.75rem">#${i+1}</span>`;
     $wallList.appendChild(d);
   });
 }
@@ -450,9 +454,9 @@ function initSocket() {
     $game.classList.remove('hidden');
 
     document.getElementById('p0Label').textContent =
-      myIndex === 0 ? 'You (P1 🟡)' : 'Opponent (P1 🟡)';
+      myIndex === 0 ? 'You (orange)' : 'Opponent (orange)';
     document.getElementById('p1Label').textContent =
-      myIndex === 1 ? 'You (P2 🔵)' : 'Opponent (P2 🔵)';
+      myIndex === 1 ? 'You (blue)' : 'Opponent (blue)';
 
     pawnSel = false; wallPreview = null;
     updateHeader(); updateWallList(); render();
@@ -470,13 +474,13 @@ function initSocket() {
 
   socket.on('gameOver', ({ winner }) => {
     const won = winner === myIndex;
-    $ovTitle.textContent = won ? '🏆 You Win!' : '😞 You Lose';
+    $ovTitle.textContent = won ? 'You win' : 'You lose';
     $ovMsg.textContent   = won ? 'You reached the goal!' : 'Opponent reached the goal first.';
     $overlay.classList.remove('hidden');
   });
 
   socket.on('opponentDisconnected', ({ message }) => {
-    $ovTitle.textContent = '⚠️ Disconnected';
+    $ovTitle.textContent = 'Opponent left';
     $ovMsg.textContent   = message;
     $overlay.classList.remove('hidden');
   });

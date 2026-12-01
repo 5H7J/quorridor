@@ -10,6 +10,7 @@
  */
 
 const N = 9;
+const WALLS_PER_PLAYER = 10;
 
 class GameEngine {
   constructor(roomId, p0id, p1id) {
@@ -19,6 +20,7 @@ class GameEngine {
     this.winner      = null;
     this.currentTurn = 0;
     this.walls       = [];
+    this.wallsLeft   = [WALLS_PER_PLAYER, WALLS_PER_PLAYER];
 
     const mid = Math.floor(N / 2); // = 4 for N=9
     this.players = [
@@ -155,6 +157,7 @@ class GameEngine {
     const i = this._idx(socketId);
     if (i === -1)               return { error: 'Unknown player.' };
     if (i !== this.currentTurn) return { error: 'Not your turn.' };
+    if (this.wallsLeft[i] <= 0) return { error: 'No walls left.' };
 
     orientation = String(orientation).toUpperCase();
     if (orientation !== 'H' && orientation !== 'V') return { error: 'Bad orientation.' };
@@ -162,7 +165,8 @@ class GameEngine {
     const err = this._wallOk(row, col, orientation);
     if (err) return { error: err };
 
-    this.walls.push({ row, col, orientation });
+    this.walls.push({ row, col, orientation, owner: i });
+    this.wallsLeft[i]--;
     this.currentTurn = this._opp(i);
     return { ok: true };
   }
@@ -172,7 +176,8 @@ class GameEngine {
       boardSize:   N,
       players:     this.players.map(p => ({ id:p.id, row:p.row, col:p.col, index:p.index })),
       currentTurn: this.currentTurn,
-      walls:       this.walls.map(w => ({ row:w.row, col:w.col, orientation:w.orientation })),
+      walls:       this.walls.map(w => ({ row:w.row, col:w.col, orientation:w.orientation, owner:w.owner })),
+      wallsLeft:   this.wallsLeft.slice(),
       validMoves:  this._moves(this.currentTurn),
       gameStatus:  this.gameStatus,
       winner:      this.winner,

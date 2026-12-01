@@ -14,6 +14,18 @@
       <h1>⬛ Quoridor</h1>
       <p class="subtitle">Real-time 1v1 strategy game</p>
       <button id="joinBtn">Find a Game</button>
+      <div class="lobby-or"><span>or</span></div>
+      <div class="ai-setup">
+        <label for="aiDifficulty">play vs ai</label>
+        <div class="ai-row">
+          <select id="aiDifficulty">
+            <option value="easy">easy</option>
+            <option value="normal" selected>normal</option>
+            <option value="hard">hard</option>
+          </select>
+          <button id="aiBtn">Start</button>
+        </div>
+      </div>
       <p id="lobbyStatus"></p>
       <p class="restart-note">⚠️ If you just updated the code, restart the server first:<br><code>node server.js</code></p>
     </div>
@@ -67,7 +79,9 @@
         <hr />
 
         <div class="wall-legend">
-          <h3>Active Walls</h3>
+          <h3>Walls</h3>
+          <div class="wall-counts" id="wallCounts"></div>
+          <h3 class="wall-title">Active Walls</h3>
           <div id="wallList"></div>
         </div>
 
@@ -84,11 +98,15 @@
     <div class="overlay-card">
       <h2 id="overlayTitle"></h2>
       <p  id="overlayMsg"></p>
-      <button id="overlayBtn">Play Again</button>
+      <div class="overlay-actions">
+        <button id="overlayBtn">Play Again</button>
+        <button id="overlayLobbyBtn">Lobby</button>
+      </div>
     </div>
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/quoridor-core.js"></script>
   <script src="/js/game.js"></script>
 </body>
 </html>

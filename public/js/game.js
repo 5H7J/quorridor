@@ -36,6 +36,8 @@ const COL_BAD   = '#f87171';
 const $lobby    = document.getElementById('lobby');
 const $game     = document.getElementById('gameScreen');
 const $joinBtn  = document.getElementById('joinBtn');
+const $aiBtn    = document.getElementById('aiBtn');
+const $aiDiff   = document.getElementById('aiDifficulty');
 const $lobbyMsg = document.getElementById('lobbyStatus');
 const $canvas   = document.getElementById('gameCanvas');
 const $ctx      = $canvas.getContext('2d');
@@ -43,11 +45,15 @@ const $turn     = document.getElementById('turnIndicator');
 const $horizBtn = document.getElementById('horizBtn');
 const $vertBtn  = document.getElementById('vertBtn');
 const $wallList = document.getElementById('wallList');
+const $wallCounts = document.getElementById('wallCounts');
 const $msgBox   = document.getElementById('messageBox');
 const $overlay  = document.getElementById('overlay');
 const $ovTitle  = document.getElementById('overlayTitle');
 const $ovMsg    = document.getElementById('overlayMsg');
 const $ovBtn    = document.getElementById('overlayBtn');
+const $ovLobbyBtn = document.getElementById('overlayLobbyBtn');
+const $p0Label  = document.getElementById('p0Label');
+const $p1Label  = document.getElementById('p1Label');
 
 // hide legacy elements
 ['moveModeBtn','wallModeBtn','moveHint'].forEach(id => {
@@ -64,10 +70,16 @@ $canvas.height = BOARD_PX;
 // ── state ─────────────────────────────────────────────────────────────────────
 let socket;
 let myIndex      = null;
-let gs           = null;    // gameState from server
+let gs           = null;    // gameState from server (or local AI game)
 let wallOrient   = 'H';
 let pawnSel      = false;   // pawn selected?
 let wallPreview  = null;    // { row, col, orientation } | null
+let mode         = 'online'; // 'online' | 'ai'
+let aiGame       = null;
+let aiThinking   = false;
+let aiTimer      = null;
+let aiDifficulty = 'normal';
+const AI_INDEX   = 1;
 
 // ── coordinate helpers ────────────────────────────────────────────────────────
 
@@ -285,12 +297,48 @@ function msg(text, isErr) {
 function updateHeader() {
   if (!gs || myIndex === null) return;
   const mine = gs.currentTurn === myIndex;
-  $turn.textContent = mine ? '⚡ Your Turn' : "Opponent's Turn";
+
+  if (mode === 'ai') {
+    if (gs.gameStatus === 'finished') {
+      $turn.textContent = gs.winner === myIndex ? 'You Win' : 'AI Wins';
+    } else if (mine) {
+      $turn.textContent = '⚡ Your Turn';
+    } else {
+      $turn.textContent = aiThinking ? 'AI Thinking…' : "AI's Turn";
+    }
+  } else {
+    $turn.textContent = mine ? '⚡ Your Turn' : "Opponent's Turn";
+  }
+
   $turn.style.color = mine ? '#f5c518' : '#8892a4';
+  updatePlayerLabels();
+}
+
+function updatePlayerLabels() {
+  if (!gs) return;
+  const walls = gs.wallsLeft || [10, 10];
+  const name = i => {
+    if (i === myIndex) return 'You';
+    return mode === 'ai' ? 'AI' : 'Opponent';
+  };
+  $p0Label.textContent = `${name(0)} (P1 🟡) · ${walls[0]} walls`;
+  $p1Label.textContent = `${name(1)} (P2 🔵) · ${walls[1]} walls`;
+}
+
+function updateWallCounts() {
+  if (!gs || !$wallCounts) return;
+  const left = gs.wallsLeft || [10, 10];
+  const me = myIndex == null ? 0 : myIndex;
+  const opp = me === 0 ? 1 : 0;
+  $wallCounts.innerHTML =
+    `<span>you <b>${left[me]}</b></span>` +
+    `<span>${mode === 'ai' ? 'ai' : 'opponent'} <b>${left[opp]}</b></span>`;
 }
 
 function updateWallList() {
   if (!gs) return;
+  updateWallCounts();
+
   const walls = gs.walls || [];
   if (!walls.length) {
     $wallList.innerHTML = '<span style="color:#8892a4;font-size:.8rem">No walls yet</span>';
@@ -314,6 +362,141 @@ function cpx(e) {
     px: (e.clientX - r.left) * ($canvas.width  / r.width),
     py: (e.clientY - r.top)  * ($canvas.height / r.height),
   };
+}
+
+// ── local AI game ────────────────────────────────────────────────────────────
+
+function clearAITimer() {
+  if (aiTimer) { clearTimeout(aiTimer); aiTimer = null; }
+}
+
+function afterLocalUpdate() {
+  gs = aiGame.getState();
+  pawnSel = false;
+  wallPreview = null;
+  updateHeader();
+  updateWallList();
+  render();
+}
+
+function startAIGame() {
+  if (!window.Quoridor) {
+    msg('AI engine failed to load.', true);
+    return;
+  }
+  clearAITimer();
+  if (socket) {
+    try { socket.disconnect(); } catch {}
+    socket = null;
+  }
+
+  mode = 'ai';
+  aiDifficulty = $aiDiff.value || 'normal';
+  aiGame = new window.Quoridor.Game();
+  myIndex = 0;
+  aiThinking = false;
+
+  $overlay.classList.add('hidden');
+  $lobby.classList.add('hidden');
+  $game.classList.remove('hidden');
+
+  gs = aiGame.getState();
+  pawnSel = false;
+  wallPreview = null;
+  setOri('H');
+  updateHeader();
+  updateWallList();
+  render();
+  msg(`Playing vs AI (${aiDifficulty}). You go first.`, false);
+}
+
+function scheduleAIMove() {
+  if (mode !== 'ai' || !aiGame || aiGame.gameStatus !== 'ongoing') return;
+  if (aiGame.currentTurn !== AI_INDEX) return;
+
+  clearAITimer();
+  aiThinking = true;
+  updateHeader();
+  render();
+
+  aiTimer = setTimeout(() => {
+    aiTimer = null;
+    if (mode !== 'ai' || !aiGame || aiGame.gameStatus !== 'ongoing') {
+      aiThinking = false;
+      return;
+    }
+
+    let action = window.Quoridor.AI.chooseAction(aiGame, aiDifficulty);
+    if (!action) {
+      const moves = aiGame.legalMoves(AI_INDEX);
+      if (moves.length) action = { type: 'move', row: moves[0].row, col: moves[0].col };
+    }
+
+    if (action) {
+      const res = action.type === 'move'
+        ? aiGame.movePlayer(AI_INDEX, action.row, action.col)
+        : aiGame.placeWall(AI_INDEX, action.row, action.col, action.orientation);
+      if (res.error) console.warn('AI action rejected:', res.error);
+    }
+
+    aiThinking = false;
+    afterLocalUpdate();
+
+    if (aiGame.gameStatus === 'finished') {
+      showGameOver(aiGame.winner);
+    } else {
+      msg(action && action.type === 'wall' ? 'AI placed a wall.' : 'AI moved.', false);
+    }
+  }, 280 + Math.random() * 200);
+}
+
+function submitMove(row, col) {
+  if (mode === 'ai') {
+    if (!aiGame || aiGame.gameStatus !== 'ongoing' || aiThinking) return;
+    const res = aiGame.movePlayer(myIndex, row, col);
+    if (res.error) { msg(res.error, true); return; }
+    afterLocalUpdate();
+    if (aiGame.gameStatus === 'finished') showGameOver(aiGame.winner);
+    else scheduleAIMove();
+    return;
+  }
+
+  if (!socket) { msg('Not connected.', true); return; }
+  socket.emit('playerMove', { row, col });
+}
+
+function submitWall(row, col, orientation) {
+  if (mode === 'ai') {
+    if (!aiGame || aiGame.gameStatus !== 'ongoing' || aiThinking) return;
+    const res = aiGame.placeWall(myIndex, row, col, orientation);
+    if (res.error) { msg(res.error, true); return; }
+    afterLocalUpdate();
+    if (aiGame.gameStatus === 'finished') showGameOver(aiGame.winner);
+    else scheduleAIMove();
+    return;
+  }
+
+  if (!socket) { msg('Not connected.', true); return; }
+  socket.emit('placeWall', { row, col, orientation });
+}
+
+function showGameOver(winner) {
+  clearAITimer();
+  aiThinking = false;
+
+  const won = winner === myIndex;
+  if (mode === 'ai') {
+    $ovTitle.textContent = won ? '🏆 You Win!' : '🤖 AI Wins';
+    $ovMsg.textContent = won
+      ? 'You reached the goal first.'
+      : 'The AI reached its goal first. Try a lower difficulty or block its path.';
+  } else {
+    $ovTitle.textContent = won ? '🏆 You Win!' : '😞 You Lose';
+    $ovMsg.textContent = won ? 'You reached the goal!' : 'Opponent reached the goal first.';
+  }
+
+  updateHeader();
+  $overlay.classList.remove('hidden');
 }
 
 // ── canvas events ─────────────────────────────────────────────────────────────
@@ -363,7 +546,7 @@ $canvas.addEventListener('click', e => {
       // clicked a valid move target → move
       const valid = (gs.validMoves || []).some(m => m.row === hit.row && m.col === hit.col);
       if (valid) {
-        socket.emit('playerMove', { row: hit.row, col: hit.col });
+        submitMove(hit.row, hit.col);
         pawnSel = false; wallPreview = null; render(); return;
       }
       // clicked non-valid cell → deselect only
@@ -383,7 +566,7 @@ $canvas.addEventListener('click', e => {
   if (!hit || hit.kind === 'gap') {
     const a = wallAnchor(px, py, wallOrient);
     if (a) {
-      socket.emit('placeWall', { row: a.row, col: a.col, orientation: wallOrient });
+      submitWall(a.row, a.col, wallOrient);
       wallPreview = null; render();
     }
     return;
@@ -423,7 +606,7 @@ document.addEventListener('keydown', e => {
   });
 
   if (target) {
-    socket.emit('playerMove', { row: target.row, col: target.col });
+    submitMove(target.row, target.col);
     pawnSel = false;
   } else {
     msg('Blocked!', true);
@@ -443,16 +626,12 @@ function initSocket() {
   });
 
   socket.on('startGame', ({ playerIndex, state }) => {
+    if (mode === 'ai') return;
     myIndex = playerIndex;
     gs      = state;
 
     $lobby.classList.add('hidden');
     $game.classList.remove('hidden');
-
-    document.getElementById('p0Label').textContent =
-      myIndex === 0 ? 'You (P1 🟡)' : 'Opponent (P1 🟡)';
-    document.getElementById('p1Label').textContent =
-      myIndex === 1 ? 'You (P2 🔵)' : 'Opponent (P2 🔵)';
 
     pawnSel = false; wallPreview = null;
     updateHeader(); updateWallList(); render();
@@ -460,6 +639,7 @@ function initSocket() {
   });
 
   socket.on('updateGameState', state => {
+    if (mode === 'ai') return;
     gs = state;
     pawnSel = false; wallPreview = null;
     updateHeader(); updateWallList(); render();
@@ -469,13 +649,12 @@ function initSocket() {
   socket.on('wallError', ({ message }) => { console.warn('wallError', message); msg(message, true); });
 
   socket.on('gameOver', ({ winner }) => {
-    const won = winner === myIndex;
-    $ovTitle.textContent = won ? '🏆 You Win!' : '😞 You Lose';
-    $ovMsg.textContent   = won ? 'You reached the goal!' : 'Opponent reached the goal first.';
-    $overlay.classList.remove('hidden');
+    if (mode === 'ai') return;
+    showGameOver(winner);
   });
 
   socket.on('opponentDisconnected', ({ message }) => {
+    if (mode === 'ai') return;
     $ovTitle.textContent = '⚠️ Disconnected';
     $ovMsg.textContent   = message;
     $overlay.classList.remove('hidden');
@@ -487,14 +666,41 @@ function initSocket() {
 // ── buttons ───────────────────────────────────────────────────────────────────
 
 $joinBtn.addEventListener('click', () => {
+  mode = 'online';
+  if (socket) { try { socket.disconnect(); } catch {} socket = null; }
   initSocket();
   socket.emit('joinGame');
   $lobbyMsg.textContent = 'Connecting…';
 });
 
+$aiBtn.addEventListener('click', startAIGame);
+
+$aiDiff.addEventListener('change', () => {
+  aiDifficulty = $aiDiff.value;
+  if (mode === 'ai') msg(`AI difficulty: ${aiDifficulty}.`, false);
+});
+
 $horizBtn.addEventListener('click', () => setOri('H'));
 $vertBtn.addEventListener('click',  () => setOri('V'));
-$ovBtn.addEventListener('click',    () => window.location.reload());
+
+$ovBtn.addEventListener('click', () => {
+  $overlay.classList.add('hidden');
+  if (mode === 'ai') startAIGame();
+  else window.location.reload();
+});
+$ovLobbyBtn.addEventListener('click', () => window.location.reload());
 
 // ── initial render ────────────────────────────────────────────────────────────
 render();
+
+// Small debug handle (useful for automated checks; harmless in production).
+window.__quoridorAI = {
+  get game() { return aiGame; },
+  get state() { return gs; },
+  startAIGame,
+  submitMove,
+  submitWall,
+  afterLocalUpdate,
+  render,
+  showGameOver,
+};

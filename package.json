@@ -1,6 +1,6 @@
 {
   "name": "quoridor-multiplayer",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Quoridor multiplayer web game",
   "main": "server.js",
   "scripts": {

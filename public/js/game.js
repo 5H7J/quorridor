@@ -1,8 +1,8 @@
 /* game.js — Quoridor client
  *
  * HOW TO PLAY
- *   1. Click YOUR pawn  →  blue dots show valid moves
- *   2. Click a blue dot →  pawn moves there
+ *   1. Click YOUR pawn  →  orange dots show valid moves
+ *   2. Click an orange dot → pawn moves there
  *   3. Hover a gap between cells → wall preview (green=ok, red=blocked)
  *   4. Click the gap   →  wall placed
  *   5. Press R to flip wall orientation  |  Arrow keys to move instantly
@@ -17,51 +17,61 @@ const STEP     = CELL + GAP;
 const BOARD_PX = PAD * 2 + N * CELL + (N - 1) * GAP;
 const SNAP     = 14;   // px tolerance for gap hit-detection
 
-// ── colours ───────────────────────────────────────────────────────────────────
-const BG_DARK   = '#1a1a2e';
-const CELL_A    = '#252548';
-const CELL_B    = '#1e1e3c';
-const GOAL0     = 'rgba(245,197,24,0.18)';   // P0 goal row (bottom)
-const GOAL1     = 'rgba(83,216,251,0.18)';   // P1 goal row (top)
-const SEL_BG    = 'rgba(255,220,50,0.38)';
-const MOVE_FILL = 'rgba(83,216,251,0.20)';
-const MOVE_RING = '#53d8fb';
-const COL_P0    = '#f5c518';
-const COL_P1    = '#53d8fb';
-const COL_WALL  = '#e94560';
-const COL_OK    = '#4ade80';
-const COL_BAD   = '#f87171';
+// ── colours (aligned with the shared design system) ───────────────────────────
+const BG_FIELD  = '#131110';
+const CELL_A    = '#23211e';
+const CELL_B    = '#1e1c1a';
+const GOAL_TOP  = 'rgba(255,91,46,0.13)';    // orange player's target row
+const GOAL_BOT  = 'rgba(242,237,228,0.075)'; // off-white player's target row
+const SEL_BG    = 'rgba(255,255,255,0.06)';
+const SEL_RING  = 'rgba(242,237,228,0.45)';
+const MOVE_FILL = 'rgba(255,91,46,0.16)';
+const MOVE_RING = '#ff5b2e';
+const COL_P0    = '#f2ede4';
+const COL_P1    = '#ff5b2e';
+const COL_WALL  = '#ff5b2e';
+const COL_OK    = '#a9b8a2';
+const COL_BAD   = '#ff7a63';
+const INK       = '#f2ede4';
+const TEXT_DARK = '#1a0d07';
 
 // ── DOM ───────────────────────────────────────────────────────────────────────
-const $lobby    = document.getElementById('lobby');
-const $game     = document.getElementById('gameScreen');
-const $joinBtn  = document.getElementById('joinBtn');
-const $aiBtn    = document.getElementById('aiBtn');
-const $aiDiff   = document.getElementById('aiDifficulty');
-const $lobbyMsg = document.getElementById('lobbyStatus');
+const $landing   = document.getElementById('landingScreen');
+const $game      = document.getElementById('gameScreen');
+const $startForm = document.getElementById('startForm');
+const $nameInput = document.getElementById('nameInput');
+const $startBtn  = document.getElementById('startBtn');
+const $errorBox  = document.getElementById('errorBox');
+const $modeBtns  = document.querySelectorAll('.mode-btn');
+const $diffRow   = document.getElementById('difficultyRow');
+const $diffBtns  = document.querySelectorAll('.chip[data-diff]');
+const $status    = document.getElementById('lobbyStatus');
+const $statusTxt = document.getElementById('lobbyStatusText');
+const $cancel    = document.getElementById('cancelSearch');
+
 const $canvas   = document.getElementById('gameCanvas');
 const $ctx      = $canvas.getContext('2d');
-const $turn     = document.getElementById('turnIndicator');
-const $horizBtn = document.getElementById('horizBtn');
-const $vertBtn  = document.getElementById('vertBtn');
-const $wallList = document.getElementById('wallList');
-const $wallCounts = document.getElementById('wallCounts');
-const $msgBox   = document.getElementById('messageBox');
-const $overlay  = document.getElementById('overlay');
-const $ovTitle  = document.getElementById('overlayTitle');
-const $ovMsg    = document.getElementById('overlayMsg');
-const $ovBtn    = document.getElementById('overlayBtn');
-const $ovLobbyBtn = document.getElementById('overlayLobbyBtn');
-const $p0Label  = document.getElementById('p0Label');
-const $p1Label  = document.getElementById('p1Label');
-
-// hide legacy elements
-['moveModeBtn','wallModeBtn','moveHint'].forEach(id => {
-  const el = document.getElementById(id);
-  if (el) el.style.display = 'none';
-});
-const $wallOpts = document.getElementById('wallOptions');
-if ($wallOpts) $wallOpts.classList.remove('hidden');
+const $gameTitle   = document.getElementById('gameTitle');
+const $gameKicker  = document.getElementById('gameKicker');
+const $turnPill    = document.getElementById('turnPill');
+const $matchPill   = document.getElementById('matchPill');
+const $gameName    = document.getElementById('gameName');
+const $changeName  = document.getElementById('changeNameBtn');
+const $gameBrand   = document.getElementById('gameBrand');
+const $playerList  = document.getElementById('playerList');
+const $wallMeLabel = document.getElementById('wallMeLabel');
+const $wallOppLabel= document.getElementById('wallOppLabel');
+const $wallMeNum   = document.getElementById('wallMeNum');
+const $wallOppNum  = document.getElementById('wallOppNum');
+const $horizBtn    = document.getElementById('horizBtn');
+const $vertBtn     = document.getElementById('vertBtn');
+const $toasts      = document.getElementById('toastArea');
+const $overlay     = document.getElementById('overlay');
+const $ovEyebrow   = document.getElementById('overlayEyebrow');
+const $ovTitle     = document.getElementById('overlayTitle');
+const $ovMsg       = document.getElementById('overlayMsg');
+const $ovBtn       = document.getElementById('overlayBtn');
+const $ovLobbyBtn  = document.getElementById('overlayLobbyBtn');
 
 // ── canvas size ───────────────────────────────────────────────────────────────
 $canvas.width  = BOARD_PX;
@@ -69,6 +79,7 @@ $canvas.height = BOARD_PX;
 
 // ── state ─────────────────────────────────────────────────────────────────────
 let socket;
+let joined       = false;
 let myIndex      = null;
 let gs           = null;    // gameState from server (or local AI game)
 let wallOrient   = 'H';
@@ -79,7 +90,52 @@ let aiGame       = null;
 let aiThinking   = false;
 let aiTimer      = null;
 let aiDifficulty = 'normal';
+let playerName   = '';
+let searching    = false;
 const AI_INDEX   = 1;
+const NAME_KEY   = 'quoridor.name';
+const AI_NAMES   = { easy: 'nano_bot', normal: 'kilo_bot', hard: 'goliath' };
+
+// ── helpers ───────────────────────────────────────────────────────────────────
+const esc = s => String(s).replace(/[&<>"']/g, c => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+));
+
+function readName() {
+  try { return (localStorage.getItem(NAME_KEY) || '').trim(); } catch { return ''; }
+}
+function saveName(name) {
+  try { localStorage.setItem(NAME_KEY, name); } catch { /* ignore */ }
+}
+function validName(name) {
+  return name.length >= 3 && name.length <= 20 && /^[a-zA-Z0-9_]+$/.test(name);
+}
+
+function toast(text, kind = 'info') {
+  while ($toasts.children.length >= 3) $toasts.firstElementChild.remove();
+  const el = document.createElement('div');
+  el.className = `toast toast-${kind}`;
+  el.innerHTML = '<span class="toast-dot" aria-hidden="true"></span>';
+  const span = document.createElement('span');
+  span.textContent = text;
+  el.appendChild(span);
+  $toasts.appendChild(el);
+  setTimeout(() => {
+    el.classList.add('removing');
+    setTimeout(() => el.remove(), 320);
+  }, 2800);
+}
+
+function msg(text, isErr) {
+  toast(text, isErr ? 'error' : 'info');
+}
+
+function showError(text) {
+  $errorBox.textContent = text;
+  $errorBox.classList.remove('hidden');
+  clearTimeout(showError._t);
+  showError._t = setTimeout(() => $errorBox.classList.add('hidden'), 4200);
+}
 
 // ── coordinate helpers ────────────────────────────────────────────────────────
 
@@ -132,29 +188,43 @@ function wallAnchor(px, py, ori) {
   return null;
 }
 
-// ── drawing ───────────────────────────────────────────────────────────────────
+// ── drawing helpers ───────────────────────────────────────────────────────────
+
+function roundedRect(x, y, w, h, r) {
+  $ctx.beginPath();
+  if (typeof $ctx.roundRect === 'function') {
+    $ctx.roundRect(x, y, w, h, r);
+  } else {
+    $ctx.moveTo(x + r, y);
+    $ctx.arcTo(x + w, y, x + w, y + h, r);
+    $ctx.arcTo(x + w, y + h, x, y + h, r);
+    $ctx.arcTo(x, y + h, x, y, r);
+    $ctx.arcTo(x, y, x + w, y, r);
+    $ctx.closePath();
+  }
+}
 
 function drawBoard() {
   $ctx.clearRect(0, 0, BOARD_PX, BOARD_PX);
-  $ctx.fillStyle = BG_DARK;
+  $ctx.fillStyle = BG_FIELD;
   $ctx.fillRect(0, 0, BOARD_PX, BOARD_PX);
 
-  // goal row tints
-  for (let c = 0; c < N; c++) {
-    const { x: x0, y: y0 } = cellXY(N-1, c);
-    $ctx.fillStyle = GOAL0;
-    $ctx.fillRect(x0, y0, CELL, CELL);
-    const { x: x1, y: y1 } = cellXY(0, c);
-    $ctx.fillStyle = GOAL1;
-    $ctx.fillRect(x1, y1, CELL, CELL);
-  }
-
-  // cells
   for (let r = 0; r < N; r++) {
     for (let c = 0; c < N; c++) {
       const { x, y } = cellXY(r, c);
       $ctx.fillStyle = (r + c) % 2 === 0 ? CELL_A : CELL_B;
-      $ctx.fillRect(x, y, CELL, CELL);
+      roundedRect(x, y, CELL, CELL, 6);
+      $ctx.fill();
+
+      if (r === 0) {
+        $ctx.fillStyle = GOAL_TOP;
+        roundedRect(x, y, CELL, CELL, 6);
+        $ctx.fill();
+      } else if (r === N - 1) {
+        $ctx.fillStyle = GOAL_BOT;
+        roundedRect(x, y, CELL, CELL, 6);
+        $ctx.fill();
+      }
     }
   }
 }
@@ -166,19 +236,26 @@ function drawSelectionAndMoves() {
   const me = gs.players[myIndex];
   const { x: sx, y: sy } = cellXY(me.row, me.col);
   $ctx.fillStyle = SEL_BG;
-  $ctx.fillRect(sx, sy, CELL, CELL);
+  roundedRect(sx, sy, CELL, CELL, 6);
+  $ctx.fill();
+  $ctx.strokeStyle = SEL_RING;
+  $ctx.lineWidth = 1.5;
+  roundedRect(sx + 1, sy + 1, CELL - 2, CELL - 2, 5);
+  $ctx.stroke();
 
   // highlight valid move cells
   for (const mv of (gs.validMoves || [])) {
     const { x, y } = cellXY(mv.row, mv.col);
     $ctx.fillStyle = MOVE_FILL;
-    $ctx.fillRect(x, y, CELL, CELL);
+    roundedRect(x, y, CELL, CELL, 6);
+    $ctx.fill();
     $ctx.strokeStyle = MOVE_RING;
-    $ctx.lineWidth   = 2.5;
-    $ctx.strokeRect(x + 2, y + 2, CELL - 4, CELL - 4);
-    // centre dot
+    $ctx.lineWidth = 1.5;
+    roundedRect(x + 1.5, y + 1.5, CELL - 3, CELL - 3, 5);
+    $ctx.stroke();
+
     $ctx.beginPath();
-    $ctx.arc(x + CELL/2, y + CELL/2, 7, 0, Math.PI*2);
+    $ctx.arc(x + CELL / 2, y + CELL / 2, 5, 0, Math.PI * 2);
     $ctx.fillStyle = MOVE_RING;
     $ctx.fill();
   }
@@ -186,19 +263,17 @@ function drawSelectionAndMoves() {
 
 function drawWallShape(row, col, ori, color, alpha) {
   $ctx.globalAlpha = alpha ?? 1;
-  $ctx.fillStyle   = color;
-  $ctx.shadowColor = color;
-  $ctx.shadowBlur  = 10;
+  $ctx.fillStyle = color;
   if (ori === 'H') {
     const x = PAD + col * STEP;
     const y = PAD + (row + 1) * STEP - GAP;
-    $ctx.fillRect(x, y, CELL * 2 + GAP, GAP);
+    roundedRect(x, y, CELL * 2 + GAP, GAP, 4);
   } else {
     const x = PAD + (col + 1) * STEP - GAP;
     const y = PAD + row * STEP;
-    $ctx.fillRect(x, y, GAP, CELL * 2 + GAP);
+    roundedRect(x, y, GAP, CELL * 2 + GAP, 4);
   }
-  $ctx.shadowBlur  = 0;
+  $ctx.fill();
   $ctx.globalAlpha = 1;
 }
 
@@ -210,47 +285,46 @@ function drawWalls() {
 function drawPreview() {
   if (!wallPreview) return;
   const bad = previewOverlaps(wallPreview.row, wallPreview.col, wallPreview.orientation);
-  drawWallShape(wallPreview.row, wallPreview.col, wallPreview.orientation, bad ? COL_BAD : COL_OK, 0.6);
+  drawWallShape(
+    wallPreview.row,
+    wallPreview.col,
+    wallPreview.orientation,
+    bad ? COL_BAD : COL_OK,
+    0.55
+  );
 }
 
 function drawPlayers() {
   if (!gs) return;
-  // Draw both players; if on same cell, offset them so both are visible
   const [p0, p1] = gs.players;
   const sameCell = p0.row === p1.row && p0.col === p1.col;
 
   for (const p of gs.players) {
     const { x, y } = cellXY(p.row, p.col);
     const color = p.index === 0 ? COL_P0 : COL_P1;
-    const rad   = CELL * 0.30;
+    const rad = CELL * 0.30;
 
-    // When both on same cell, offset left/right
     let cx = x + CELL / 2;
     let cy = y + CELL / 2;
-    if (sameCell) {
-      cx += p.index === 0 ? -rad * 0.8 : rad * 0.8;
-    }
+    if (sameCell) cx += p.index === 0 ? -rad * 0.8 : rad * 0.8;
 
-    $ctx.shadowColor = color;
-    $ctx.shadowBlur  = 18;
+    // thin outer ring keeps the piece readable on every cell shade
+    $ctx.beginPath();
+    $ctx.arc(cx, cy, rad + 3, 0, Math.PI * 2);
+    $ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+    $ctx.lineWidth = 3;
+    $ctx.stroke();
 
     $ctx.beginPath();
     $ctx.arc(cx, cy, rad, 0, Math.PI * 2);
     $ctx.fillStyle = color;
     $ctx.fill();
 
-    $ctx.beginPath();
-    $ctx.arc(cx, cy, rad * 0.50, 0, Math.PI * 2);
-    $ctx.fillStyle = 'rgba(0,0,0,0.30)';
-    $ctx.fill();
-
-    $ctx.shadowBlur = 0;
-
-    $ctx.fillStyle    = '#fff';
-    $ctx.font         = `bold ${Math.round(CELL * 0.24)}px sans-serif`;
-    $ctx.textAlign    = 'center';
+    $ctx.fillStyle = TEXT_DARK;
+    $ctx.font = `700 ${Math.round(CELL * 0.27)}px 'Outfit', system-ui, sans-serif`;
+    $ctx.textAlign = 'center';
     $ctx.textBaseline = 'middle';
-    $ctx.fillText(`P${p.index + 1}`, cx, cy);
+    $ctx.fillText(String(p.index + 1), cx, cy + 1);
   }
 }
 
@@ -270,8 +344,8 @@ function previewOverlaps(row, col, ori) {
     if (w.orientation === ori) {
       if (ori === 'H' && w.row === row && Math.abs(w.col - col) <= 1) return true;
       if (ori === 'V' && w.col === col && Math.abs(w.row - row) <= 1) return true;
-    } else {
-      if (w.row === row && w.col === col) return true;
+    } else if (w.row === row && w.col === col) {
+      return true;
     }
   }
   return false;
@@ -280,78 +354,116 @@ function previewOverlaps(row, col, ori) {
 // ── UI helpers ────────────────────────────────────────────────────────────────
 
 function setOri(o) {
-  wallOrient  = o;
+  wallOrient = o;
   wallPreview = null;
   $horizBtn.classList.toggle('active', o === 'H');
-  $vertBtn.classList.toggle('active',  o === 'V');
+  $vertBtn.classList.toggle('active', o === 'V');
   render();
 }
 
-function msg(text, isErr) {
-  $msgBox.textContent = text;
-  $msgBox.style.color = isErr ? COL_BAD : MOVE_RING;
-  clearTimeout(msg._t);
-  msg._t = setTimeout(() => { $msgBox.textContent = ''; }, 3000);
+function matchNames() {
+  if (!gs) return ['You', mode === 'ai' ? AI_NAMES[aiDifficulty] : 'Opponent'];
+  if (mode === 'ai') {
+    return [playerName || 'You', AI_NAMES[aiDifficulty] || 'Quoridor AI'];
+  }
+  const names = gs.names || [];
+  const fallbackMe = playerName || 'You';
+  return [
+    names[0] || (myIndex === 0 ? fallbackMe : 'Opponent'),
+    names[1] || (myIndex === 1 ? fallbackMe : 'Opponent'),
+  ];
+}
+
+function updateTitle() {
+  if (!gs || myIndex === null) return;
+  const over = gs.gameStatus === 'finished';
+  const mine = gs.currentTurn === myIndex;
+  let title;
+
+  if (over) {
+    title = gs.winner === myIndex ? 'You win' : 'You lose';
+  } else if (mine) {
+    title = 'Your turn';
+  } else {
+    title = mode === 'ai' ? "AI's turn" : 'Their turn';
+  }
+
+  $gameTitle.innerHTML = `${title}<span class="accent-dot">.</span>`;
+  $gameKicker.textContent = over
+    ? 'Match over'
+    : mode === 'ai' ? 'Live match · vs AI' : 'Live match · online';
+
+  $turnPill.textContent = over
+    ? 'Match over'
+    : mine ? 'Your move' : mode === 'ai' ? 'AI thinking' : "Opponent's move";
+  $turnPill.classList.toggle('badge-host', !over && mine);
 }
 
 function updateHeader() {
   if (!gs || myIndex === null) return;
-  const mine = gs.currentTurn === myIndex;
+  updateTitle();
 
-  if (mode === 'ai') {
-    if (gs.gameStatus === 'finished') {
-      $turn.textContent = gs.winner === myIndex ? 'You Win' : 'AI Wins';
-    } else if (mine) {
-      $turn.textContent = '⚡ Your Turn';
-    } else {
-      $turn.textContent = aiThinking ? 'AI Thinking…' : "AI's Turn";
-    }
-  } else {
-    $turn.textContent = mine ? '⚡ Your Turn' : "Opponent's Turn";
-  }
+  const names = matchNames();
+  $gameName.textContent = playerName || names[myIndex];
+  $matchPill.textContent = mode === 'ai' ? 'vs AI' : 'Online';
 
-  $turn.style.color = mine ? '#f5c518' : '#8892a4';
-  updatePlayerLabels();
-}
-
-function updatePlayerLabels() {
-  if (!gs) return;
   const walls = gs.wallsLeft || [10, 10];
-  const name = i => {
-    if (i === myIndex) return 'You';
-    return mode === 'ai' ? 'AI' : 'Opponent';
-  };
-  $p0Label.textContent = `${name(0)} (P1 🟡) · ${walls[0]} walls`;
-  $p1Label.textContent = `${name(1)} (P2 🔵) · ${walls[1]} walls`;
+  const opp = myIndex === 0 ? 1 : 0;
+  $wallMeLabel.textContent = 'Your walls';
+  $wallOppLabel.textContent = mode === 'ai' ? 'AI walls' : 'Opponent walls';
+  $wallMeNum.textContent = walls[myIndex];
+  $wallOppNum.textContent = walls[opp];
+
+  renderPlayers();
 }
 
-function updateWallCounts() {
-  if (!gs || !$wallCounts) return;
-  const left = gs.wallsLeft || [10, 10];
-  const me = myIndex == null ? 0 : myIndex;
-  const opp = me === 0 ? 1 : 0;
-  $wallCounts.innerHTML =
-    `<span>you <b>${left[me]}</b></span>` +
-    `<span>${mode === 'ai' ? 'ai' : 'opponent'} <b>${left[opp]}</b></span>`;
-}
+function renderPlayers() {
+  if (!gs || myIndex === null) return;
+  const names = matchNames();
+  const over = gs.gameStatus === 'finished';
 
-function updateWallList() {
-  if (!gs) return;
-  updateWallCounts();
+  $playerList.innerHTML = '';
 
-  const walls = gs.walls || [];
-  if (!walls.length) {
-    $wallList.innerHTML = '<span style="color:#8892a4;font-size:.8rem">No walls yet</span>';
-    return;
+  for (let i = 0; i < 2; i++) {
+    const isMe = i === myIndex;
+    const name = names[i] || `Player ${i + 1}`;
+    const initial = (name.trim()[0] || '?').toUpperCase();
+    const role = mode === 'ai' && !isMe ? 'AI' : 'Player';
+    const isTurn = !over && gs.currentTurn === i;
+    const isWinner = over && gs.winner === i;
+
+    let badge = '';
+    let badgeClass = '';
+    if (isWinner) {
+      badge = 'Winner';
+      badgeClass = 'badge-ready';
+    } else if (isTurn) {
+      badge = isMe ? 'Your move' : 'To move';
+      badgeClass = 'badge-host';
+    } else {
+      badge = `${gs.wallsLeft[i]} walls`;
+    }
+
+    const item = document.createElement('div');
+    item.className = 'player-item'
+      + (isTurn ? ' turn' : '')
+      + (isWinner ? ' winner' : '');
+
+    item.innerHTML =
+      `<span class="avatar" aria-hidden="true">${esc(initial)}</span>` +
+      `<span class="player-info">` +
+        `<span class="player-name">${esc(name)}${isMe ? ' <span class="you">(you)</span>' : ''}</span>` +
+        `<span class="player-role">${esc(role)}</span>` +
+      `</span>` +
+      `<span class="player-badge ${badgeClass}">${esc(badge)}</span>`;
+
+    $playerList.appendChild(item);
   }
-  $wallList.innerHTML = '';
-  walls.forEach((w, i) => {
-    const d = document.createElement('div');
-    d.className = 'wall-item';
-    d.innerHTML = `<span>${w.orientation==='H'?'━':'┃'} r${w.row} c${w.col}</span>`
-                + `<span style="color:#8892a4;font-size:.75rem">#${i+1}</span>`;
-    $wallList.appendChild(d);
-  });
+}
+
+function updateAll() {
+  updateHeader();
+  render();
 }
 
 // ── scaled canvas coords ──────────────────────────────────────────────────────
@@ -359,10 +471,114 @@ function updateWallList() {
 function cpx(e) {
   const r = $canvas.getBoundingClientRect();
   return {
-    px: (e.clientX - r.left) * ($canvas.width  / r.width),
-    py: (e.clientY - r.top)  * ($canvas.height / r.height),
+    px: (e.clientX - r.left) * ($canvas.width / r.width),
+    py: (e.clientY - r.top) * ($canvas.height / r.height),
   };
 }
+
+// ── landing: name, mode, search ───────────────────────────────────────────────
+
+function setMode(next) {
+  if (searching) cancelSearch(true);
+  mode = next;
+  $modeBtns.forEach(b => b.classList.toggle('active', b.dataset.mode === next));
+  $diffRow.classList.toggle('hidden', next !== 'ai');
+  $startBtn.textContent = 'Enter';
+}
+
+function setDifficulty(next) {
+  aiDifficulty = next;
+  $diffBtns.forEach(b => b.classList.toggle('active', b.dataset.diff === next));
+}
+
+function showSearching(text) {
+  searching = true;
+  $status.classList.remove('hidden');
+  $status.classList.add('searching');
+  $statusTxt.textContent = text || 'Looking for an opponent…';
+  $startBtn.disabled = true;
+  $startBtn.textContent = 'Searching…';
+}
+
+function hideSearching() {
+  searching = false;
+  $status.classList.add('hidden');
+  $status.classList.remove('searching');
+  $startBtn.disabled = false;
+  $startBtn.textContent = 'Enter';
+}
+
+function cancelSearch(silent) {
+  if (socket) {
+    try { socket.disconnect(); } catch { /* ignore */ }
+    socket = null;
+  }
+  joined = false;
+  hideSearching();
+  if (!silent) toast('Search cancelled.', 'info');
+}
+
+function startOnline() {
+  mode = 'online';
+  playerName = $nameInput.value.trim();
+  saveName(playerName);
+  showSearching('Looking for an opponent…');
+
+  if (socket) {
+    try { socket.disconnect(); } catch { /* ignore */ }
+    socket = null;
+  }
+  initSocket();
+}
+
+function resetToLobby() {
+  cancelSearch(true);
+  clearAITimer();
+  aiThinking = false;
+  aiGame = null;
+  gs = null;
+  myIndex = null;
+  pawnSel = false;
+  wallPreview = null;
+
+  $overlay.classList.add('hidden');
+  $game.classList.add('hidden');
+  $landing.classList.remove('hidden');
+  $wallMeNum.textContent = '10';
+  $wallOppNum.textContent = '10';
+  setOri('H');
+  $nameInput.value = playerName;
+  window.scrollTo(0, 0);
+  $nameInput.focus();
+}
+
+$startForm.addEventListener('submit', e => {
+  e.preventDefault();
+  const name = $nameInput.value.trim();
+
+  if (!validName(name)) {
+    showError('3–20 characters, letters, numbers and _ only.');
+    $nameInput.focus();
+    return;
+  }
+
+  $errorBox.classList.add('hidden');
+  playerName = name;
+  saveName(name);
+
+  if (mode === 'ai') startAIGame();
+  else startOnline();
+});
+
+$modeBtns.forEach(btn => {
+  btn.addEventListener('click', () => setMode(btn.dataset.mode));
+});
+
+$diffBtns.forEach(btn => {
+  btn.addEventListener('click', () => setDifficulty(btn.dataset.diff));
+});
+
+$cancel.addEventListener('click', () => cancelSearch(false));
 
 // ── local AI game ────────────────────────────────────────────────────────────
 
@@ -374,9 +590,7 @@ function afterLocalUpdate() {
   gs = aiGame.getState();
   pawnSel = false;
   wallPreview = null;
-  updateHeader();
-  updateWallList();
-  render();
+  updateAll();
 }
 
 function startAIGame() {
@@ -384,30 +598,26 @@ function startAIGame() {
     msg('AI engine failed to load.', true);
     return;
   }
+
+  cancelSearch(true);
   clearAITimer();
-  if (socket) {
-    try { socket.disconnect(); } catch {}
-    socket = null;
-  }
 
   mode = 'ai';
-  aiDifficulty = $aiDiff.value || 'normal';
   aiGame = new window.Quoridor.Game();
   myIndex = 0;
   aiThinking = false;
 
   $overlay.classList.add('hidden');
-  $lobby.classList.add('hidden');
+  $landing.classList.add('hidden');
   $game.classList.remove('hidden');
 
   gs = aiGame.getState();
   pawnSel = false;
   wallPreview = null;
   setOri('H');
-  updateHeader();
-  updateWallList();
-  render();
-  msg(`Playing vs AI (${aiDifficulty}). You go first.`, false);
+  updateAll();
+  window.scrollTo(0, 0);
+  toast(`Playing ${AI_NAMES[aiDifficulty]} · you go first.`, 'success');
 }
 
 function scheduleAIMove() {
@@ -416,7 +626,7 @@ function scheduleAIMove() {
 
   clearAITimer();
   aiThinking = true;
-  updateHeader();
+  updateTitle();
   render();
 
   aiTimer = setTimeout(() => {
@@ -444,8 +654,6 @@ function scheduleAIMove() {
 
     if (aiGame.gameStatus === 'finished') {
       showGameOver(aiGame.winner);
-    } else {
-      msg(action && action.type === 'wall' ? 'AI placed a wall.' : 'AI moved.', false);
     }
   }, 280 + Math.random() * 200);
 }
@@ -480,29 +688,66 @@ function submitWall(row, col, orientation) {
   socket.emit('placeWall', { row, col, orientation });
 }
 
+// ── result overlay ────────────────────────────────────────────────────────────
+
 function showGameOver(winner) {
   clearAITimer();
   aiThinking = false;
 
   const won = winner === myIndex;
-  if (mode === 'ai') {
-    $ovTitle.textContent = won ? '🏆 You Win!' : '🤖 AI Wins';
-    $ovMsg.textContent = won
-      ? 'You reached the goal first.'
-      : 'The AI reached its goal first. Try a lower difficulty or block its path.';
-  } else {
-    $ovTitle.textContent = won ? '🏆 You Win!' : '😞 You Lose';
-    $ovMsg.textContent = won ? 'You reached the goal!' : 'Opponent reached the goal first.';
-  }
+  const names = matchNames();
+  const oppName = names[myIndex === 0 ? 1 : 0];
+
+  $ovEyebrow.textContent = mode === 'ai' ? 'Match vs AI' : 'Match over';
+  $ovTitle.innerHTML = `${won ? 'You win' : 'You lose'}<span class="accent-dot">.</span>`;
+  $ovMsg.textContent = won
+    ? 'You reached the far side first.'
+    : `${oppName} reached the far side first.`;
+
+  $ovBtn.textContent = mode === 'ai' ? 'Rematch' : 'Find a new match';
+  $ovBtn.disabled = false;
+  $ovLobbyBtn.textContent = 'Back to lobby';
+  $ovLobbyBtn.classList.remove('hidden');
 
   updateHeader();
   $overlay.classList.remove('hidden');
+  window.scrollTo(0, 0);
 }
+
+function showDisconnect(message) {
+  $ovEyebrow.textContent = 'Connection';
+  $ovTitle.innerHTML = 'Match dropped<span class="accent-dot">.</span>';
+  $ovMsg.textContent = message;
+  $ovBtn.textContent = 'Back to lobby';
+  $ovBtn.disabled = false;
+  $ovLobbyBtn.classList.add('hidden');
+  $overlay.classList.remove('hidden');
+}
+
+$ovBtn.addEventListener('click', () => {
+  $overlay.classList.add('hidden');
+  if (mode === 'ai') {
+    startAIGame();
+  } else if ($ovLobbyBtn.classList.contains('hidden')) {
+    resetToLobby();
+  } else {
+    resetToLobby();
+    startOnline();
+  }
+});
+
+$ovLobbyBtn.addEventListener('click', resetToLobby);
+
+$changeName.addEventListener('click', resetToLobby);
+$gameBrand.addEventListener('click', e => {
+  e.preventDefault();
+  resetToLobby();
+});
 
 // ── canvas events ─────────────────────────────────────────────────────────────
 
 $canvas.addEventListener('mousemove', e => {
-  if (!gs || gs.currentTurn !== myIndex) {
+  if (!gs || gs.gameStatus !== 'ongoing' || gs.currentTurn !== myIndex) {
     if (wallPreview) { wallPreview = null; render(); }
     return;
   }
@@ -526,6 +771,8 @@ $canvas.addEventListener('mouseleave', () => {
 
 $canvas.addEventListener('click', e => {
   if (!gs || myIndex === null) return;
+
+  if (gs.gameStatus !== 'ongoing') return;
 
   if (gs.currentTurn !== myIndex) {
     msg("It's not your turn.", true);
@@ -573,7 +820,7 @@ $canvas.addEventListener('click', e => {
   }
 
   // clicked an empty cell that isn't own pawn
-  msg('Click your pawn first, then a blue dot to move.', false);
+  msg('Click your pawn first, then an orange dot to move.', false);
 });
 
 // ── keyboard ──────────────────────────────────────────────────────────────────
@@ -586,7 +833,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'v' || e.key === 'V') { setOri('V'); return; }
   if (e.key === 'Escape') { pawnSel = false; wallPreview = null; render(); return; }
 
-  if (gs.currentTurn !== myIndex) return;
+  if (gs.gameStatus !== 'ongoing' || gs.currentTurn !== myIndex) return;
 
   const dirs = {
     ArrowUp:    [-1,  0],
@@ -601,8 +848,8 @@ document.addEventListener('keydown', e => {
   const me = gs.players[myIndex];
   const target = (gs.validMoves || []).find(m => {
     const nr = m.row - me.row, nc = m.col - me.col;
-    return (nr === 0 ? 0 : nr/Math.abs(nr)) === dr
-        && (nc === 0 ? 0 : nc/Math.abs(nc)) === dc;
+    return (nr === 0 ? 0 : nr / Math.abs(nr)) === dr
+        && (nc === 0 ? 0 : nc / Math.abs(nc)) === dc;
   });
 
   if (target) {
@@ -616,82 +863,177 @@ document.addEventListener('keydown', e => {
 // ── socket ────────────────────────────────────────────────────────────────────
 
 function initSocket() {
+  joined = false;
   socket = io();
 
-  socket.on('connect', () => console.log('connected', socket.id));
+  socket.on('connect', () => {
+    if (!joined) {
+      joined = true;
+      socket.emit('joinGame', { name: playerName });
+    }
+  });
+
+  socket.on('connect_error', () => {
+    if (mode !== 'online') return;
+    hideSearching();
+    toast('Could not reach the server. Is it running?', true);
+  });
 
   socket.on('waiting', ({ message }) => {
-    $lobbyMsg.textContent = message;
-    $joinBtn.disabled = true;
+    if (mode !== 'online') return;
+    showSearching(message || 'Waiting for an opponent…');
   });
 
   socket.on('startGame', ({ playerIndex, state }) => {
-    if (mode === 'ai') return;
+    if (mode !== 'online') return;
     myIndex = playerIndex;
-    gs      = state;
+    gs = state;
+    hideSearching();
 
-    $lobby.classList.add('hidden');
+    $landing.classList.add('hidden');
     $game.classList.remove('hidden');
 
     pawnSel = false; wallPreview = null;
-    updateHeader(); updateWallList(); render();
-    msg(`You are Player ${myIndex + 1}. ${myIndex === 0 ? 'You go first!' : 'Opponent goes first.'}`, false);
+    updateAll();
+    window.scrollTo(0, 0);
+    toast(
+      playerIndex === 0 ? 'Match found — you move first.' : 'Match found — your opponent moves first.',
+      'success'
+    );
   });
 
   socket.on('updateGameState', state => {
-    if (mode === 'ai') return;
+    if (mode !== 'online') return;
     gs = state;
     pawnSel = false; wallPreview = null;
-    updateHeader(); updateWallList(); render();
+    updateAll();
   });
 
   socket.on('moveError', ({ message }) => { console.warn('moveError', message); msg(message, true); });
   socket.on('wallError', ({ message }) => { console.warn('wallError', message); msg(message, true); });
 
   socket.on('gameOver', ({ winner }) => {
-    if (mode === 'ai') return;
+    if (mode !== 'online') return;
     showGameOver(winner);
   });
 
   socket.on('opponentDisconnected', ({ message }) => {
-    if (mode === 'ai') return;
-    $ovTitle.textContent = '⚠️ Disconnected';
-    $ovMsg.textContent   = message;
-    $overlay.classList.remove('hidden');
+    if (mode !== 'online') return;
+    showDisconnect(message || 'Your opponent disconnected.');
   });
 
   socket.on('error', ({ message }) => msg(message, true));
 }
 
-// ── buttons ───────────────────────────────────────────────────────────────────
-
-$joinBtn.addEventListener('click', () => {
-  mode = 'online';
-  if (socket) { try { socket.disconnect(); } catch {} socket = null; }
-  initSocket();
-  socket.emit('joinGame');
-  $lobbyMsg.textContent = 'Connecting…';
-});
-
-$aiBtn.addEventListener('click', startAIGame);
-
-$aiDiff.addEventListener('change', () => {
-  aiDifficulty = $aiDiff.value;
-  if (mode === 'ai') msg(`AI difficulty: ${aiDifficulty}.`, false);
-});
+// ── wall orientation buttons ─────────────────────────────────────────────────
 
 $horizBtn.addEventListener('click', () => setOri('H'));
-$vertBtn.addEventListener('click',  () => setOri('V'));
+$vertBtn.addEventListener('click', () => setOri('V'));
 
-$ovBtn.addEventListener('click', () => {
-  $overlay.classList.add('hidden');
-  if (mode === 'ai') startAIGame();
-  else window.location.reload();
-});
-$ovLobbyBtn.addEventListener('click', () => window.location.reload());
+// ── landing mini board (decorative) ──────────────────────────────────────────
 
-// ── initial render ────────────────────────────────────────────────────────────
+function initMiniBoard() {
+  const canvas = document.getElementById('miniBoard');
+  if (!canvas) return;
+
+  const size = 9;
+  const cell = 28;
+  const gap = 5;
+  const pad = 4;
+  const w = pad * 2 + size * cell + (size - 1) * gap;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  canvas.width = w * dpr;
+  canvas.height = w * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  const walls = [
+    { row: 2, col: 1, orientation: 'H' },
+    { row: 3, col: 5, orientation: 'V' },
+    { row: 5, col: 6, orientation: 'H' },
+    { row: 6, col: 2, orientation: 'V' },
+  ];
+  const pieces = [
+    { row: 1, col: 4, color: '#f2ede4' },
+    { row: 7, col: 4, color: '#ff5b2e' },
+  ];
+
+  const xy = (r, c) => ({ x: pad + c * (cell + gap), y: pad + r * (cell + gap) });
+
+  function rr(x, y, cw, ch, r) {
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') ctx.roundRect(x, y, cw, ch, r);
+    else ctx.rect(x, y, cw, ch);
+  }
+
+  function draw(head) {
+    ctx.clearRect(0, 0, w, w);
+
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        const { x, y } = xy(r, c);
+        let fill = (r + c) % 2 === 0 ? '#23211e' : '#1e1c1a';
+        if (c === head) fill = '#2b2824';
+        ctx.fillStyle = fill;
+        rr(x, y, cell, cell, 4);
+        ctx.fill();
+
+        if (r === 0) {
+          ctx.fillStyle = 'rgba(255,91,46,0.10)';
+          rr(x, y, cell, cell, 4);
+          ctx.fill();
+        } else if (r === size - 1) {
+          ctx.fillStyle = 'rgba(242,237,228,0.05)';
+          rr(x, y, cell, cell, 4);
+          ctx.fill();
+        }
+      }
+    }
+
+    // walls
+    ctx.fillStyle = '#ff5b2e';
+    for (const wall of walls) {
+      if (wall.orientation === 'H') {
+        const { x, y } = xy(wall.row + 1, wall.col);
+        rr(x, y - gap, cell * 2 + gap, gap, 3);
+      } else {
+        const { x, y } = xy(wall.row, wall.col + 1);
+        rr(x - gap, y, gap, cell * 2 + gap, 3);
+      }
+      ctx.fill();
+    }
+
+    // pawns
+    for (const piece of pieces) {
+      const { x, y } = xy(piece.row, piece.col);
+      ctx.beginPath();
+      ctx.arc(x + cell / 2, y + cell / 2, cell * 0.28, 0, Math.PI * 2);
+      ctx.fillStyle = piece.color;
+      ctx.fill();
+    }
+  }
+
+  draw(-1);
+
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let head = 0;
+  setInterval(() => {
+    draw(head);
+    head = (head + 1) % size;
+  }, 460);
+}
+
+// ── boot ─────────────────────────────────────────────────────────────────────
+
+playerName = readName();
+if (playerName) $nameInput.value = playerName;
+aiDifficulty = 'normal';
+
+updateAll();
 render();
+initMiniBoard();
+$nameInput.focus();
 
 // Small debug handle (useful for automated checks; harmless in production).
 window.__quoridorAI = {
@@ -703,4 +1045,6 @@ window.__quoridorAI = {
   afterLocalUpdate,
   render,
   showGameOver,
+  setMode,
+  setDifficulty,
 };

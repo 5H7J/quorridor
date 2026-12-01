@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" role="img" aria-label="Quoridor">
+  <rect width="40" height="40" rx="11" fill="#ff5b2e"/>
+  <path d="M8 15.5h16.5M20 8v16.5" stroke="#1a0d07" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="28" cy="27.5" r="4.6" fill="#1a0d07"/>
+</svg>

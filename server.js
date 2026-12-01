@@ -17,12 +17,26 @@ const rooms = {}; // roomId -> GameEngine instance
 const playerRoom = {}; // socketId -> roomId
 const waitingQueue = []; // sockets waiting for a game
 
+function cleanName(raw, fallback) {
+  const name = String(raw || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_]/g, '')
+    .slice(0, 20);
+  return name.length >= 3 ? name : fallback;
+}
+
 function findOrCreateRoom(socket) {
   // Check if there's a waiting player
   if (waitingQueue.length > 0) {
     const waitingSocket = waitingQueue.shift();
     const roomId = `room_${waitingSocket.id}_${socket.id}`;
-    rooms[roomId] = new GameEngine(roomId, waitingSocket.id, socket.id);
+    rooms[roomId] = new GameEngine(
+      roomId,
+      waitingSocket.id,
+      socket.id,
+      waitingSocket.data.name,
+      socket.data.name
+    );
     playerRoom[waitingSocket.id] = roomId;
     playerRoom[socket.id] = roomId;
 
@@ -56,16 +70,17 @@ function findOrCreateRoom(socket) {
 io.on('connection', (socket) => {
   console.log(`Player connected: ${socket.id}`);
 
-  socket.on('joinGame', () => {
+  socket.on('joinGame', (payload = {}) => {
     // Prevent double-joining
     if (playerRoom[socket.id]) {
       socket.emit('error', { message: 'Already in a game.' });
       return;
     }
+    socket.data.name = cleanName(payload.name, 'guest_' + socket.id.slice(0, 4));
     findOrCreateRoom(socket);
   });
 
-  socket.on('playerMove', ({ row, col }) => {
+  socket.on('playerMove', ({ row, col } = {}) => {
     const roomId = playerRoom[socket.id];
     if (!roomId || !rooms[roomId]) return;
 
@@ -85,7 +100,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('placeWall', ({ row, col, orientation }) => {
+  socket.on('placeWall', ({ row, col, orientation } = {}) => {
     const roomId = playerRoom[socket.id];
     if (!roomId || !rooms[roomId]) return;
 
@@ -110,9 +125,13 @@ io.on('connection', (socket) => {
 
     const roomId = playerRoom[socket.id];
     if (roomId && rooms[roomId]) {
-      io.to(roomId).emit('opponentDisconnected', {
-        message: 'Your opponent disconnected. Game over.'
-      });
+      // Once a match is finished, dropping the connection must not replace
+      // the winner's result screen with a "match dropped" message.
+      if (rooms[roomId].gameStatus !== 'finished') {
+        io.to(roomId).emit('opponentDisconnected', {
+          message: 'Your opponent disconnected. Game over.'
+        });
+      }
       // Clean up all players in this room
       Object.keys(playerRoom).forEach(pid => {
         if (playerRoom[pid] === roomId) delete playerRoom[pid];

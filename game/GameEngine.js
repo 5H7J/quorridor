@@ -3,8 +3,8 @@
 /**
  * GameEngine — 9×9 Quoridor
  *
- * Player 0 starts top-left  (0,0), goal = reach row 8 (any col)
- * Player 1 starts bot-right (8,8), goal = reach row 0 (any col)
+ * Player 0 starts top-middle  (0,4), goal = reach row 8 (any col)
+ * Player 1 starts bot-middle  (8,4), goal = reach row 0 (any col)
  *
  * Walls are permanent. BFS guarantees neither player is ever fully blocked.
  */
@@ -13,7 +13,7 @@ const N = 9;
 const WALLS_PER_PLAYER = 10;
 
 class GameEngine {
-  constructor(roomId, p0id, p1id) {
+  constructor(roomId, p0id, p1id, p0name, p1name) {
     this.roomId      = roomId;
     this.boardSize   = N;
     this.gameStatus  = 'ongoing';
@@ -21,6 +21,7 @@ class GameEngine {
     this.currentTurn = 0;
     this.walls       = [];
     this.wallsLeft   = [WALLS_PER_PLAYER, WALLS_PER_PLAYER];
+    this.names       = [p0name || 'guest_1', p1name || 'guest_2'];
 
     const mid = Math.floor(N / 2); // = 4 for N=9
     this.players = [
@@ -175,6 +176,7 @@ class GameEngine {
     return {
       boardSize:   N,
       players:     this.players.map(p => ({ id:p.id, row:p.row, col:p.col, index:p.index })),
+      names:       this.names.slice(),
       currentTurn: this.currentTurn,
       walls:       this.walls.map(w => ({ row:w.row, col:w.col, orientation:w.orientation, owner:w.owner })),
       wallsLeft:   this.wallsLeft.slice(),
